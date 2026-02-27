@@ -7,7 +7,9 @@ import { useBodyScrollLock } from './hooks/useBodyScrollLock'
 import { usePullToRefresh } from './hooks/usePullToRefresh'
 import { useNavigate, useParams, useLocation } from 'react-router-dom'
 import { User } from '@supabase/supabase-js'
-import { Task, UserRole } from './types/database.types'
+import { Task, UserRole, PlanType } from './types/database.types'
+import { getPlanFeatures } from './lib/planFeatures'
+import UpgradeModal from './UpgradeModal'
 import { useTheme } from './ThemeContext'
 import Sidebar from './Sidebar'
 import CreateTask from './CreateTask'
@@ -79,6 +81,9 @@ function Dashboard() {
   const [currentTeamId, setCurrentTeamId] = useState<string | null>(null)
   const [currentTeamName, setCurrentTeamName] = useState<string | null>(null)
   const [currentRole, setCurrentRole] = useState<UserRole | null>(null)
+  const [scrumEnabled, setScrumEnabled] = useState(false)
+  const [userPlan, setUserPlan] = useState<PlanType>('free')
+  const [upgradeModal, setUpgradeModal] = useState<{ feature: string; requiredPlan: 'pro' | 'business' } | null>(null)
 
   // UI
   const [sidebarCollapsed, setSidebarCollapsed] = useState(true)
@@ -240,6 +245,29 @@ function Dashboard() {
 
   //permisos
   const canCreateTasks = currentTeamId === null || currentRole === 'owner' || currentRole === 'admin'
+  const planFeatures = getPlanFeatures(userPlan)
+
+  const handleNavigate = (view: string) => {
+    const blockedViews: Record<string, { feature: string; requiredPlan: 'pro' | 'business' }> = {
+      routines:    { feature: 'Tareas recurrentes', requiredPlan: 'pro' },
+      contacts:    { feature: 'Contactos', requiredPlan: 'pro' },
+      metrics:     { feature: 'Métricas', requiredPlan: 'pro' },
+      sprints:     { feature: 'Sprints / Scrum', requiredPlan: 'pro' },
+      sprintboard: { feature: 'Sprint Board', requiredPlan: 'pro' },
+    }
+    const blocked = blockedViews[view]
+    if (blocked) {
+      const featureKey = view === 'routines' ? 'canUseRecurring'
+        : view === 'contacts' ? 'canUseContacts'
+        : view === 'metrics' ? 'canUseMetrics'
+        : 'canUseSprints'
+      if (!planFeatures[featureKey as keyof typeof planFeatures]) {
+        setUpgradeModal(blocked)
+        return
+      }
+    }
+    setViewMode(view as any)
+  }
 
   // Funcionalidades para búsqueda
   // Verificar si el usuario puede acceder a estados y correos (solo owner o tareas personales)
@@ -248,17 +276,25 @@ function Dashboard() {
   const canAccessMemberOnlyFeatures = currentRole !== 'member' || !currentTeamId
 
   const features = [
-    { id: 'new-task', icon: <PlusIcon size={20} />, label: 'Nueva tarea', keywords: ['crear', 'agregar', 'add', 'task'], action: () => setShowCreateTask(true) },
+    { id: 'new-task', icon: <PlusIcon size={20} />, label: 'Nueva tarea', keywords: ['crear', 'agregar', 'add', 'task'], action: async () => {
+      if (userPlan === 'free') {
+        const { count } = await supabase.from('tasks').select('*', { count: 'exact', head: true }).eq('created_by', user!.id).is('team_id', null)
+        if ((count ?? 0) >= 15) { setUpgradeModal({ feature: 'Más de 15 tareas activas', requiredPlan: 'pro' }); return }
+      }
+      setShowCreateTask(true)
+    }},
     { id: 'view-list', icon: <ListIcon size={20} />, label: 'Vista Lista', keywords: ['tareas', 'lista', 'list'], action: () => setViewMode('list') },
     { id: 'view-kanban', icon: <KanbanIcon size={20} />, label: 'Vista Kanban', keywords: ['tablero', 'board', 'columnas'], action: () => setViewMode('kanban') },
     { id: 'view-calendar', icon: <CalendarIcon size={20} />, label: 'Vista Calendario', keywords: ['calendar', 'fecha', 'mes'], action: () => setViewMode('calendar') },
-    { id: 'sprints', icon: <Timer size={20} />, label: 'Sprints', keywords: ['scrum', 'sprint', 'backlog', 'ágil', 'agile'], action: () => setViewMode('sprints') },
-    { id: 'sprintboard', icon: <KanbanIcon size={20} />, label: 'Sprint Board', keywords: ['tablero sprint', 'activo', 'kanban sprint'], action: () => setViewMode('sprintboard') },
-    ...(canAccessMemberOnlyFeatures ? [
-      { id: 'contacts', icon: <UserIcon size={20} />, label: 'Contactos', keywords: ['personas', 'clientes', 'contacts'], action: () => setViewMode('contacts') },
-      { id: 'routines', icon: <CalendarIcon size={20} />, label: 'Rutinas', keywords: ['recurrente', 'repetir', 'recurring'], action: () => setViewMode('routines') },
+    ...(scrumEnabled ? [
+      { id: 'sprints', icon: <Timer size={20} />, label: 'Sprints', keywords: ['scrum', 'sprint', 'backlog', 'ágil', 'agile'], action: () => handleNavigate('sprints') },
+      { id: 'sprintboard', icon: <KanbanIcon size={20} />, label: 'Sprint Board', keywords: ['tablero sprint', 'activo', 'kanban sprint'], action: () => handleNavigate('sprintboard') },
     ] : []),
-    { id: 'metrics', icon: <ChartIcon size={20} />, label: 'Métricas', keywords: ['estadísticas', 'dashboard', 'stats', 'gráficos'], action: () => setViewMode('metrics') },
+    ...(canAccessMemberOnlyFeatures ? [
+      { id: 'contacts', icon: <UserIcon size={20} />, label: 'Contactos', keywords: ['personas', 'clientes', 'contacts'], action: () => handleNavigate('contacts') },
+      { id: 'routines', icon: <CalendarIcon size={20} />, label: 'Rutinas', keywords: ['recurrente', 'repetir', 'recurring'], action: () => handleNavigate('routines') },
+    ] : []),
+    { id: 'metrics', icon: <ChartIcon size={20} />, label: 'Métricas', keywords: ['estadísticas', 'dashboard', 'stats', 'gráficos'], action: () => handleNavigate('metrics') },
     { id: 'activity', icon: <ActivityIcon size={20} />, label: 'Actividad', keywords: ['historial', 'logs', 'registro'], action: () => setShowActivityLogs(true) },
     ...(canAccessOwnerFeatures ? [
       { id: 'statuses', icon: <PaletteIcon size={20} />, label: 'Estados', keywords: ['status', 'columnas', 'gestionar'], action: () => setShowStatuses(true) },
@@ -287,13 +323,25 @@ function Dashboard() {
     if (user) {
       const { data: profile } = await supabase
         .from('profiles')
-        .select('full_name, has_completed_profile_onboarding, has_seen_tour_desktop, has_seen_tour_mobile, show_start_date, show_due_date, show_priority, show_contact_in_edit, default_view, default_priority')
+        .select('full_name, plan, has_completed_profile_onboarding, has_seen_tour_desktop, has_seen_tour_mobile, show_start_date, show_due_date, show_priority, show_contact_in_edit, default_view, default_priority')
         .eq('id', user.id)
         .single()
 
       if (profile?.full_name) {
         setProfileName(profile.full_name)
       }
+      const loadedPlan: PlanType = (profile as any)?.plan || 'free'
+      setUserPlan(loadedPlan)
+
+      // Si el plan no permite equipos, forzar a tareas personales y limpiar localStorage
+      if (loadedPlan !== 'business') {
+        setCurrentTeamId(null)
+        setCurrentRole(null)
+        setCurrentTeamName(null)
+        setScrumEnabled(false)
+        localStorage.removeItem('tazk_selected_team')
+      }
+
       setTaskPrefs({
         showStartDate: profile?.show_start_date ?? true,
         showDueDate: profile?.show_due_date ?? true,
@@ -395,10 +443,12 @@ function Dashboard() {
     setNotificationCount((invitationsRes.count || 0) + (notificationsRes.count || 0))
   }
 
-  const handleTeamChange = (teamId: string | null, role: UserRole | null, teamName?: string) => {
+  const handleTeamChange = (teamId: string | null, role: UserRole | null, teamName?: string, useScrum?: boolean) => {
     setCurrentTeamId(teamId)
     setCurrentRole(role)
     setCurrentTeamName(teamName || null)
+    const newScrum = useScrum ?? false
+    setScrumEnabled(newScrum)
     setRefreshKey(prev => prev + 1)
     // Si el usuario es miembro y estaba en una vista restringida, redirigir a lista
     if (role === 'member' && teamId) {
@@ -408,6 +458,11 @@ function Dashboard() {
     // Si el usuario está en una vista restringida y no tiene permisos en el nuevo equipo, volver a lista
     const isOwnerOrPersonal = role === 'owner' || !teamId
     if (!isOwnerOrPersonal && (viewMode === 'emails')) {
+      setViewMode('list')
+    }
+
+    // Si scrum se desactivó y el usuario estaba en una vista de sprint, redirigir a lista
+    if (!newScrum && (viewMode === 'sprints' || viewMode === 'sprintboard')) {
       setViewMode('list')
     }
 
@@ -496,7 +551,14 @@ function Dashboard() {
       // Alt + N para nueva tarea
       if (e.altKey && e.key === 'n' && canCreateTasks) {
         e.preventDefault()
-        setShowCreateTask(true)
+        if (userPlan === 'free') {
+          supabase.from('tasks').select('*', { count: 'exact', head: true }).eq('created_by', user!.id).is('team_id', null).then(({ count }) => {
+            if ((count ?? 0) >= 15) { setUpgradeModal({ feature: 'Más de 15 tareas activas', requiredPlan: 'pro' }); return }
+            setShowCreateTask(true)
+          })
+        } else {
+          setShowCreateTask(true)
+        }
       }
 
       // Escape para cerrar modales/búsqueda
@@ -512,8 +574,8 @@ function Dashboard() {
         if (e.key === '1') setViewMode('list')
         if (e.key === '2') setViewMode('kanban')
         if (e.key === '3') setViewMode('calendar')
-        if (e.key === '4') setViewMode('sprints')
-        if (e.key === '5') setViewMode('sprintboard')
+        if (e.key === '4' && scrumEnabled) handleNavigate('sprints')
+        if (e.key === '5' && scrumEnabled) handleNavigate('sprintboard')
         // ? para atajos de teclado
         if (e.key === '?') setShowKeyboardShortcuts(true)
       }
@@ -545,7 +607,8 @@ function Dashboard() {
       <Sidebar
         currentUserId={user!.id}
         currentView={viewMode}
-        onViewChange={(view) => setViewMode(view as 'list' | 'kanban' | 'calendar' | 'routines' | 'metrics' | 'emails' | 'contacts' | 'sprints' | 'sprintboard')}
+        onViewChange={(view) => handleNavigate(view)}
+        userPlan={userPlan}
         onTeamChange={handleTeamChange}
         notificationCount={notificationCount}
         onShowNotifications={() => setShowNotifications(true)}
@@ -821,7 +884,7 @@ function Dashboard() {
             />
           )}
 
-          {viewMode === 'sprints' && (
+          {scrumEnabled && viewMode === 'sprints' && (
             <Sprints
               key={refreshKey}
               currentUserId={user!.id}
@@ -833,7 +896,7 @@ function Dashboard() {
             />
           )}
 
-          {viewMode === 'sprintboard' && (
+          {scrumEnabled && viewMode === 'sprintboard' && (
             <SprintBoard
               key={refreshKey}
               currentUserId={user!.id}
@@ -853,7 +916,13 @@ function Dashboard() {
       {canCreateTasks && !bottomSheetOpen && (
         <button
           data-tour="create-task"
-          onClick={() => setShowCreateTask(true)}
+          onClick={async () => {
+            if (userPlan === 'free') {
+              const { count } = await supabase.from('tasks').select('*', { count: 'exact', head: true }).eq('created_by', user!.id).is('team_id', null)
+              if ((count ?? 0) >= 15) { setUpgradeModal({ feature: 'Más de 15 tareas activas', requiredPlan: 'pro' }); return }
+            }
+            setShowCreateTask(true)
+          }}
           className={`fixed bg-yellow-400 text-neutral-900 rounded-full shadow-xl hover:bg-yellow-300 hover:scale-105 active:scale-95 transition-all flex items-center justify-center z-40 ${
             isMobile
               ? 'right-4 w-14 h-14'
@@ -879,6 +948,7 @@ function Dashboard() {
           showDueDate={taskPrefs.showDueDate}
           showPriority={taskPrefs.showPriority}
           defaultPriority={taskPrefs.defaultPriority}
+          scrumEnabled={scrumEnabled}
           onTaskCreated={() => setRefreshKey(prev => prev + 1)}
           onClose={() => setShowCreateTask(false)}
           showToast={showToast}
@@ -921,6 +991,7 @@ function Dashboard() {
           currentUserId={user!.id}
           teamId={currentTeamId}
           actions={features}
+          scrumEnabled={scrumEnabled}
           onClose={() => setShowGlobalSearch(false)}
           onOpenTask={(task) => {
             setShowGlobalSearch(false)
@@ -928,8 +999,16 @@ function Dashboard() {
           }}
           onNavigate={(view) => {
             setShowGlobalSearch(false)
-            setViewMode(view as any)
+            handleNavigate(view)
           }}
+        />
+      )}
+
+      {upgradeModal && (
+        <UpgradeModal
+          feature={upgradeModal.feature}
+          requiredPlan={upgradeModal.requiredPlan}
+          onClose={() => setUpgradeModal(null)}
         />
       )}
 
@@ -952,7 +1031,9 @@ function Dashboard() {
           showStartDate={taskPrefs.showStartDate}
           showDueDate={taskPrefs.showDueDate}
           showPriority={taskPrefs.showPriority}
-          showContactInEdit={taskPrefs.showContactInEdit}
+          showContactInEdit={taskPrefs.showContactInEdit && planFeatures.canUseContacts}
+          scrumEnabled={scrumEnabled}
+          canUseEvidence={planFeatures.canUseEvidence}
           onTaskUpdated={() => {
             setRefreshKey(prev => prev + 1)
           }}

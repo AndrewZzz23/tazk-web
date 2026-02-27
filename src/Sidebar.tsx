@@ -2,7 +2,8 @@ import { useState, useEffect, useCallback } from 'react'
 import { supabase } from './supabaseClient'
 import { useRealtimeSubscription, ExtendedPayload } from './hooks/useRealtimeSubscription'
 import { useTheme } from './ThemeContext'
-import { Team, UserRole } from './types/database.types'
+import { Team, UserRole, PlanType } from './types/database.types'
+import { getPlanFeatures, PLAN_LABELS } from './lib/planFeatures'
 import CreateTeam from './CreateTeam'
 import InviteMember from './InviteMember'
 import TeamMembers from './TeamMembers'
@@ -22,7 +23,7 @@ import {
   RepeatIcon,
   ContactsIcon
 } from './components/iu/AnimatedIcons';
-import { ChevronDown, Check, Plus, Users, User, UserPlus, Crown, Shield, LayoutGrid, Timer } from 'lucide-react'
+import { ChevronDown, Check, Plus, Users, User, UserPlus, Crown, Shield, LayoutGrid, Timer, Lock } from 'lucide-react'
 import { useBottomSheetGesture } from './hooks/useBottomSheetGesture'
 import { useBodyScrollLock } from './hooks/useBodyScrollLock'
 import Onboarding from './components/Onboarding'
@@ -35,7 +36,7 @@ interface SidebarProps {
   currentUserId: string
   currentView: string
   onViewChange: (view: string) => void
-  onTeamChange: (teamId: string | null, role: UserRole | null, teamName?: string) => void
+  onTeamChange: (teamId: string | null, role: UserRole | null, teamName?: string, useScrum?: boolean) => void
   notificationCount: number
   onShowNotifications: () => void
   onShowActivityLogs: () => void
@@ -47,6 +48,7 @@ interface SidebarProps {
   isMobile?: boolean
   onBottomSheetChange?: (isOpen: boolean) => void
   showFab?: boolean
+  userPlan?: PlanType
 }
 
 function Sidebar({
@@ -63,14 +65,17 @@ function Sidebar({
   userName = '',
   isMobile = false,
   onBottomSheetChange,
-  showFab = true
+  showFab = true,
+  userPlan = 'free'
 }: SidebarProps) {
+  const planFeatures = getPlanFeatures(userPlan)
   const { theme } = useTheme()
   const [teams, setTeams] = useState<TeamWithRole[]>([])
   const [selectedTeamId, setSelectedTeamId] = useState<string | null>(null)
   const [selectedTeamName, setSelectedTeamName] = useState<string | null>(null)
   const [selectedTeamColor, setSelectedTeamColor] = useState<string | null>(null)
   const [selectedRole, setSelectedRole] = useState<UserRole | null>(null)
+  const [selectedTeamScrum, setSelectedTeamScrum] = useState(false)
   const [showTeamMenu, setShowTeamMenu] = useState(false)
   const [showCreateTeam, setShowCreateTeam] = useState(false)
   const [showInviteMember, setShowInviteMember] = useState(false)
@@ -127,7 +132,8 @@ function Sidebar({
           setSelectedTeamName(savedTeam.name)
           setSelectedTeamColor(savedTeam.color)
           setSelectedRole(savedTeam.role)
-          onTeamChange(savedTeam.id, savedTeam.role, savedTeam.name)
+          setSelectedTeamScrum(savedTeam.use_scrum ?? false)
+          onTeamChange(savedTeam.id, savedTeam.role, savedTeam.name, savedTeam.use_scrum ?? false)
         }
       }
     }
@@ -171,6 +177,7 @@ function Sidebar({
       setSelectedTeamName(null)
       setSelectedTeamColor(null)
       setSelectedRole(null)
+      setSelectedTeamScrum(false)
       onTeamChange(null, null)
     } else {
       const team = teams.find((t) => t.id === teamId)
@@ -178,7 +185,8 @@ function Sidebar({
       setSelectedTeamName(team?.name || null)
       setSelectedTeamColor(team?.color || null)
       setSelectedRole(team?.role || null)
-      onTeamChange(teamId, team?.role || null, team?.name)
+      setSelectedTeamScrum(team?.use_scrum ?? false)
+      onTeamChange(teamId, team?.role || null, team?.name, team?.use_scrum ?? false)
     }
   }
 
@@ -225,9 +233,12 @@ function Sidebar({
   // Herramientas que son vistas (no modales)
   // Rutinas y contactos no están disponibles para miembros de equipo
   const isMember = selectedRole === 'member' && !!selectedTeamId
-  const toolViewItems = [
+  const sprintItems = [
     { id: 'sprints', icon: <Timer size={20} />, label: 'Sprints' },
     { id: 'sprintboard', icon: <KanbanIcon size={20} />, label: 'Sprint Board' },
+  ]
+
+  const toolViewItems = [
     ...(!isMember ? [
       { id: 'routines', icon: <RepeatIcon size={20} />, label: 'Rutinas' },
       { id: 'contacts', icon: <ContactsIcon size={20} />, label: 'Contactos' },
@@ -596,6 +607,41 @@ function Sidebar({
                   )}
                 </button>
 
+                {/* Sección Scrum - solo si está habilitado */}
+                {selectedTeamScrum && (
+                  <>
+                    <div className="px-4 py-2 border-b border-neutral-800 mt-2 mb-2">
+                      <span className="text-neutral-500 text-xs font-medium uppercase tracking-wider">Scrum</span>
+                    </div>
+                    {sprintItems.map(item => (
+                      <button
+                        key={item.id}
+                        onClick={() => {
+                          onViewChange(item.id)
+                          setShowMoreMenu(false)
+                        }}
+                        className={`w-full flex items-center gap-3 px-4 py-3 ${
+                          currentView === item.id ? 'bg-yellow-400/10' : ''
+                        }`}
+                      >
+                        <div className={`w-10 h-10 rounded-xl flex items-center justify-center ${
+                          currentView === item.id
+                            ? 'bg-gradient-to-br from-yellow-400 to-orange-500 text-neutral-900'
+                            : 'bg-neutral-700 text-neutral-400'
+                        }`}>
+                          {item.icon}
+                        </div>
+                        <div className="flex-1 text-left">
+                          <div className={`font-medium ${currentView === item.id ? 'text-yellow-400' : 'text-white'}`}>{item.label}</div>
+                        </div>
+                        {currentView === item.id && (
+                          <Check className="w-5 h-5 text-yellow-400" />
+                        )}
+                      </button>
+                    ))}
+                  </>
+                )}
+
                 {/* Sección de Herramientas */}
                 <div className="px-4 py-2 border-b border-neutral-800 mt-2 mb-2">
                   <span className="text-neutral-500 text-xs font-medium uppercase tracking-wider">Herramientas</span>
@@ -714,6 +760,7 @@ function Sidebar({
             teamId={selectedTeamId}
             teamName={selectedTeamName}
             teamColor={selectedTeamColor}
+            useScrum={selectedTeamScrum}
             currentUserId={currentUserId}
             currentUserRole={selectedRole}
             onClose={() => setShowTeamSettings(false)}
@@ -723,6 +770,7 @@ function Sidebar({
               setSelectedTeamName(null)
               setSelectedTeamColor(null)
               setSelectedRole(null)
+              setSelectedTeamScrum(false)
               onTeamChange(null, null)
               loadTeams()
             }}
@@ -730,6 +778,10 @@ function Sidebar({
               setSelectedTeamName(newName)
               if (newColor) setSelectedTeamColor(newColor)
               loadTeams()
+            }}
+            onScrumToggle={(val) => {
+              setSelectedTeamScrum(val)
+              onTeamChange(selectedTeamId, selectedRole, selectedTeamName, val)
             }}
           />
         )}
@@ -760,9 +812,16 @@ function Sidebar({
               </button>
             ) : (
               <>
-                <div className="flex items-center text-yellow-400" data-tour="logo">
+                <div className="flex items-center gap-2 text-yellow-400" data-tour="logo">
                   <ZapIcon size={32} />
                   <span className="text-xl font-bold">Tazk</span>
+                  <span className={`text-[10px] font-semibold px-1.5 py-0.5 rounded-full ${
+                    userPlan === 'business' ? 'bg-blue-500/20 text-blue-400' :
+                    userPlan === 'pro' ? 'bg-yellow-400/20 text-yellow-400' :
+                    'bg-neutral-700 text-neutral-400'
+                  }`}>
+                    {PLAN_LABELS[userPlan]}
+                  </span>
                 </div>
                 <button
                   onClick={onToggleCollapse}
@@ -778,6 +837,20 @@ function Sidebar({
 
         {/* Selector de Equipo */}
         <div className="p-3 border-b border-neutral-800">
+          {!planFeatures.canUseTeams ? (
+            <div className="flex items-center gap-3 p-2.5 rounded-xl bg-neutral-800/40 opacity-60 cursor-not-allowed" title="Plan Business requerido">
+              <div className="w-9 h-9 rounded-xl bg-neutral-700 flex items-center justify-center">
+                <Lock className="w-4 h-4 text-neutral-500" />
+              </div>
+              {!isCollapsed && (
+                <div className="flex-1 text-left">
+                  <div className="text-neutral-500 text-sm font-medium">Equipos</div>
+                  <div className="text-neutral-600 text-xs">Plan Business</div>
+                </div>
+              )}
+            </div>
+          ) : (
+          <>
           <div className="relative">
             <button
               onClick={() => {
@@ -959,6 +1032,8 @@ function Sidebar({
               </button>
             </div>
           )}
+          </>
+          )}
         </div>
 
         {/* Notificaciones */}
@@ -1024,25 +1099,32 @@ function Sidebar({
               } ${
                 currentView === 'metrics'
                   ? 'bg-yellow-400/10 text-yellow-400'
+                  : !planFeatures.canUseMetrics
+                  ? 'text-neutral-600 hover:bg-neutral-800 hover:text-neutral-400'
                   : 'text-neutral-400 hover:bg-neutral-800 hover:text-white'
               }`}
               title={isCollapsed ? 'Métricas' : undefined}
             >
               <span><ChartIcon size={20} /></span>
-              {!isCollapsed && <span className="text-sm">Métricas</span>}
+              {!isCollapsed && (
+                <span className="text-sm flex items-center gap-1.5">
+                  Métricas
+                  {!planFeatures.canUseMetrics && <Lock size={12} className="text-neutral-600" />}
+                </span>
+              )}
             </button>
           </div>
 
-          {/* Herramientas */}
-          <div className="mt-4 pt-4 border-t border-neutral-800" data-tour="tools">
+          {/* Scrum - solo si el equipo tiene Scrum habilitado */}
+          {selectedTeamScrum && (
+          <div className="mt-4 pt-4 border-t border-neutral-800">
             {!isCollapsed && (
               <div className="text-[11px] text-neutral-600 uppercase tracking-wider px-3 mb-2">
-                Herramientas
+                Scrum
               </div>
             )}
             <nav className="space-y-1">
-              {/* Herramientas que son vistas */}
-              {toolViewItems.map(item => (
+              {sprintItems.map(item => (
                 <button
                   key={item.id}
                   onClick={() => onViewChange(item.id)}
@@ -1059,6 +1141,45 @@ function Sidebar({
                   {!isCollapsed && <span className="text-sm">{item.label}</span>}
                 </button>
               ))}
+            </nav>
+          </div>
+          )}
+
+          {/* Herramientas */}
+          <div className="mt-4 pt-4 border-t border-neutral-800" data-tour="tools">
+            {!isCollapsed && (
+              <div className="text-[11px] text-neutral-600 uppercase tracking-wider px-3 mb-2">
+                Herramientas
+              </div>
+            )}
+            <nav className="space-y-1">
+              {/* Herramientas que son vistas */}
+              {toolViewItems.map(item => {
+                const isLocked = (item.id === 'routines' && !planFeatures.canUseRecurring) || (item.id === 'contacts' && !planFeatures.canUseContacts)
+                return (
+                <button
+                  key={item.id}
+                  onClick={() => onViewChange(item.id)}
+                  className={`w-full flex items-center gap-3 px-3 py-2 rounded-lg transition-all ${
+                    isCollapsed ? 'justify-center' : ''
+                  } ${
+                    currentView === item.id
+                      ? 'bg-yellow-400/10 text-yellow-400'
+                      : isLocked
+                      ? 'text-neutral-600 hover:bg-neutral-800 hover:text-neutral-400'
+                      : 'text-neutral-400 hover:bg-neutral-800 hover:text-white'
+                  }`}
+                  title={isCollapsed ? item.label : undefined}
+                >
+                  <span>{item.icon}</span>
+                  {!isCollapsed && (
+                    <span className="text-sm flex items-center gap-1.5">
+                      {item.label}
+                      {isLocked && <Lock size={12} className="text-neutral-600" />}
+                    </span>
+                  )}
+                </button>
+              )})}
               {/* Herramientas que son modales */}
               {toolItems.map(item => (
                 <button
@@ -1140,6 +1261,7 @@ function Sidebar({
           teamId={selectedTeamId}
           teamName={selectedTeamName}
           teamColor={selectedTeamColor}
+          useScrum={selectedTeamScrum}
           currentUserId={currentUserId}
           currentUserRole={selectedRole}
           onClose={() => setShowTeamSettings(false)}
@@ -1150,6 +1272,7 @@ function Sidebar({
             setSelectedTeamName(null)
             setSelectedTeamColor(null)
             setSelectedRole(null)
+            setSelectedTeamScrum(false)
             onTeamChange(null, null)
             // Reload teams list
             loadTeams()
@@ -1160,6 +1283,10 @@ function Sidebar({
               setSelectedTeamColor(newColor)
             }
             loadTeams()
+          }}
+          onScrumToggle={(val) => {
+            setSelectedTeamScrum(val)
+            onTeamChange(selectedTeamId, selectedRole, selectedTeamName, val)
           }}
         />
       )}

@@ -15,11 +15,12 @@ interface TaskAttachmentsProps {
   taskTitle?: string
   taskAssignedTo?: string | null
   taskCreatedBy?: string | null
+  refreshTrigger?: number
 }
 
 type ProfileMap = Record<string, { full_name: string | null; email: string }>
 
-function TaskAttachments({ taskId, currentUserId, teamId, userEmail, canEdit = true, taskTitle, taskAssignedTo, taskCreatedBy }: TaskAttachmentsProps) {
+function TaskAttachments({ taskId, currentUserId, teamId, userEmail, canEdit = true, taskTitle, taskAssignedTo, taskCreatedBy, refreshTrigger }: TaskAttachmentsProps) {
   const [comments, setComments] = useState<TaskComment[]>([])
   const [profiles, setProfiles] = useState<ProfileMap>({})
   const [loading, setLoading] = useState(true)
@@ -45,7 +46,7 @@ function TaskAttachments({ taskId, currentUserId, teamId, userEmail, canEdit = t
 
   useEffect(() => {
     loadComments()
-  }, [taskId])
+  }, [taskId, refreshTrigger])
 
   const loadComments = async () => {
     setLoading(true)

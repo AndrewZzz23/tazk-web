@@ -4,7 +4,7 @@ import { UserRole } from './types/database.types'
 import { HexColorPicker } from 'react-colorful'
 import Toast from './Toast'
 import { XIcon, LoadingZapIcon } from './components/iu/AnimatedIcons'
-import { Settings, AlertTriangle, Trash2, Users, Shield, Edit3, Check, X, Crown, User, ClipboardList } from 'lucide-react'
+import { Settings, AlertTriangle, Trash2, Users, Shield, Edit3, Check, X, Crown, User, ClipboardList, Timer } from 'lucide-react'
 import { useIsMobile } from './hooks/useIsMobile'
 import { useBottomSheetGesture } from './hooks/useBottomSheetGesture'
 
@@ -18,22 +18,26 @@ interface TeamSettingsProps {
   teamId: string
   teamName: string
   teamColor: string | null
+  useScrum: boolean
   currentUserId: string
   currentUserRole: UserRole
   onClose: () => void
   onTeamDeleted: () => void
   onTeamUpdated: (newName: string, newColor?: string) => void
+  onScrumToggle: (val: boolean) => void
 }
 
 function TeamSettings({
   teamId,
   teamName,
   teamColor,
+  useScrum,
   currentUserId: _currentUserId,
   currentUserRole,
   onClose,
   onTeamDeleted,
-  onTeamUpdated
+  onTeamUpdated,
+  onScrumToggle
 }: TeamSettingsProps) {
   // _currentUserId kept for potential future use
   const [isVisible, setIsVisible] = useState(false)
@@ -51,6 +55,10 @@ function TeamSettings({
   const [showColorPicker, setShowColorPicker] = useState(false)
   const [tempColor, setTempColor] = useState(teamColor || '#facc15')
   const [savingColor, setSavingColor] = useState(false)
+
+  // Scrum
+  const [scrumEnabled, setScrumEnabled] = useState(useScrum)
+  const [savingScrum, setSavingScrum] = useState(false)
 
   // Delete confirmation
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false)
@@ -172,6 +180,22 @@ function TeamSettings({
 
     setSavingColor(false)
     setShowColorPicker(false)
+  }
+
+  const handleScrumToggle = async (val: boolean) => {
+    setSavingScrum(true)
+    const { error } = await supabase
+      .from('teams')
+      .update({ use_scrum: val })
+      .eq('id', teamId)
+    if (error) {
+      showToast('Error al guardar', 'error')
+    } else {
+      setScrumEnabled(val)
+      onScrumToggle(val)
+      showToast(val ? 'Scrum activado' : 'Scrum desactivado', 'success')
+    }
+    setSavingScrum(false)
   }
 
   const handleDeleteTeam = async () => {
@@ -393,6 +417,37 @@ function TeamSettings({
                     </div>
                   </div>
                 </div>
+
+                {/* Scrum Toggle - Owner & Admin */}
+                {(isOwner || currentUserRole === 'admin') && (
+                  <div className="bg-gray-50 dark:bg-neutral-800 rounded-xl p-4">
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-3">
+                        <div className="w-9 h-9 bg-yellow-400/10 rounded-xl flex items-center justify-center flex-shrink-0">
+                          <Timer className="w-5 h-5 text-yellow-500" />
+                        </div>
+                        <div>
+                          <p className="text-sm font-medium text-gray-900 dark:text-white">Módulo Scrum</p>
+                          <p className="text-xs text-gray-500 dark:text-neutral-400">Sprints, backlog y story points</p>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={savingScrum}
+                        onClick={() => handleScrumToggle(!scrumEnabled)}
+                        className={`relative inline-flex h-6 w-11 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none disabled:opacity-50 ${
+                          scrumEnabled ? 'bg-yellow-400' : 'bg-gray-200 dark:bg-neutral-600'
+                        }`}
+                      >
+                        <span
+                          className={`inline-block h-5 w-5 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out ${
+                            scrumEnabled ? 'translate-x-5' : 'translate-x-0'
+                          }`}
+                        />
+                      </button>
+                    </div>
+                  </div>
+                )}
 
                 {/* Danger Zone - Only for owners */}
                 {isOwner && (

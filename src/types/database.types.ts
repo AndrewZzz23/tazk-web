@@ -3,6 +3,7 @@
 
 export type UserRole = 'owner' | 'admin' | 'member'
 export type ProfileRole = 'admin' | 'basic'
+export type PlanType = 'free' | 'pro' | 'business'
 export type EntityType = 'task' | 'team' | 'team_member' | 'recurring_task'
 export type ActionType = 'created' | 'updated' | 'deleted' | 'assigned' | 'unassigned' | 'reassigned' | 'status_changed' | 'role_changed' | 'member_added' | 'member_removed' | 'activated' | 'deactivated'
 export type StatusCategory = 'not_started' | 'in_progress' | 'completed'
@@ -22,6 +23,7 @@ export interface Profile {
   show_due_date: boolean
   show_priority: boolean
   show_contact_in_edit: boolean
+  plan: PlanType
   created_at: string
   updated_at: string | null
 }
@@ -32,6 +34,7 @@ export interface Team {
   color: string | null
   created_by: string
   created_at: string
+  use_scrum: boolean
 }
 
 export interface TeamMember {

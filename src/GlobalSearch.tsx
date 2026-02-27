@@ -15,6 +15,7 @@ interface GlobalSearchProps {
   currentUserId: string
   teamId: string | null
   actions: QuickAction[]
+  scrumEnabled?: boolean
   onClose: () => void
   onOpenTask: (task: Task) => void
   onNavigate: (view: string) => void
@@ -40,7 +41,7 @@ type ResultItem =
   | { type: 'recurring'; item: RecurringTask }
   | { type: 'sprint'; item: SprintResult }
 
-function GlobalSearch({ currentUserId, teamId, actions, onClose, onOpenTask, onNavigate }: GlobalSearchProps) {
+function GlobalSearch({ currentUserId, teamId, actions, scrumEnabled = false, onClose, onOpenTask, onNavigate }: GlobalSearchProps) {
   const [query, setQuery] = useState('')
   const [isVisible, setIsVisible] = useState(false)
   const [tasks, setTasks] = useState<Task[]>([])
@@ -121,35 +122,36 @@ function GlobalSearch({ currentUserId, teamId, actions, onClose, onOpenTask, onN
       .ilike('title', pattern)
       .limit(3)
 
-    let sprintQuery = supabase
-      .from('sprints')
-      .select('id, name, goal, status')
-      .or(`name.ilike.${pattern},goal.ilike.${pattern}`)
-      .limit(3)
+    let sprintQuery = scrumEnabled
+      ? supabase
+          .from('sprints')
+          .select('id, name, goal, status')
+          .or(`name.ilike.${pattern},goal.ilike.${pattern}`)
+          .limit(3)
+      : null
 
     if (teamId) {
       taskQuery = taskQuery.eq('team_id', teamId)
       contactQuery = contactQuery.eq('team_id', teamId)
       recurringQuery = recurringQuery.eq('team_id', teamId)
-      sprintQuery = sprintQuery.eq('team_id', teamId)
+      if (sprintQuery) sprintQuery = sprintQuery.eq('team_id', teamId)
     } else {
       taskQuery = taskQuery.eq('user_id', currentUserId).is('team_id', null)
       contactQuery = contactQuery.eq('user_id', currentUserId).is('team_id', null)
       recurringQuery = recurringQuery.eq('user_id', currentUserId).is('team_id', null)
-      sprintQuery = sprintQuery.is('team_id', null)
+      if (sprintQuery) sprintQuery = sprintQuery.is('team_id', null)
     }
 
+    const basePromises = [taskQuery, contactQuery, recurringQuery]
     const [tasksRes, contactsRes, recurringRes, sprintsRes] = await Promise.all([
-      taskQuery,
-      contactQuery,
-      recurringQuery,
-      sprintQuery
+      ...basePromises,
+      sprintQuery ?? Promise.resolve({ data: [] })
     ])
 
     setTasks(tasksRes.data || [])
     setContacts(contactsRes.data || [])
     setRecurringTasks(recurringRes.data || [])
-    setSprints(sprintsRes.data || [])
+    setSprints((sprintsRes as any)?.data || [])
     setLoading(false)
   }
 
@@ -450,8 +452,8 @@ function GlobalSearch({ currentUserId, teamId, actions, onClose, onOpenTask, onN
                   </div>
                 )}
 
-                {/* Sprints section */}
-                {sprints.length > 0 && (
+                {/* Sprints section — solo si Scrum está activo */}
+                {scrumEnabled && sprints.length > 0 && (
                   <div>
                     <p className="px-4 py-1.5 text-xs font-semibold text-neutral-400 dark:text-neutral-500 uppercase tracking-wider">
                       Sprints

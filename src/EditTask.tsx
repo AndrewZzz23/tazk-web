@@ -13,7 +13,8 @@ import ConfirmDialog from './ConfirmDialog'
 import { logTaskUpdated, logTaskDeleted, logTaskStatusChanged, logTaskAssigned, logTaskUnassigned } from './lib/activityLogger'
 import { notifyTaskAssigned, notifyStatusChange, notifyTaskCompleted } from './lib/sendPushNotification'
 import { sendTaskAssignedEmail, sendTaskCompletedEmail } from './lib/emailNotifications'
-import { Calendar, Clock, User, Tag, FileText, Type, AlertCircle, History, Maximize2, X, Phone, Building2, MapPin, BookUser, Mail, Navigation, StickyNote, Timer } from 'lucide-react'
+import { Calendar, Clock, User, Tag, FileText, Type, AlertCircle, History, Maximize2, X, Phone, Building2, MapPin, BookUser, Mail, Navigation, StickyNote, Timer, Camera, Send, ImagePlus, Trash2, Lock } from 'lucide-react'
+import { sendEvidenceWhatsapp } from './lib/sendEvidenceWhatsapp'
 
 const FIBONACCI = [1, 2, 3, 5, 8, 13, 21]
 import { MapContainer, TileLayer, Marker, useMap } from 'react-leaflet'
@@ -44,12 +45,14 @@ interface EditTaskProps {
   showDueDate?: boolean
   showPriority?: boolean
   showContactInEdit?: boolean
+  scrumEnabled?: boolean
+  canUseEvidence?: boolean
   onTaskUpdated: () => void
   onClose: () => void
   showToast?: (message: string, type: 'success' | 'error' | 'info') => void
 }
 
-function EditTask({ task, currentUserId, userEmail, userRole, showStartDate = true, showDueDate = true, showPriority = true, showContactInEdit = true, onTaskUpdated, onClose, showToast }: EditTaskProps) {
+function EditTask({ task, currentUserId, userEmail, userRole, showStartDate = true, showDueDate = true, showPriority = true, showContactInEdit = true, scrumEnabled = false, canUseEvidence = true, onTaskUpdated, onClose, showToast }: EditTaskProps) {
   const isMobile = useIsMobile()
   const [title, setTitle] = useState(task.title)
   const [description, setDescription] = useState(task.description || '')
@@ -75,6 +78,15 @@ function EditTask({ task, currentUserId, userEmail, userRole, showStartDate = tr
   const [showDescriptionModal, setShowDescriptionModal] = useState(false)
   const [notifyContacts, setNotifyContacts] = useState<Contact[]>([])
   const [viewingContact, setViewingContact] = useState<Contact | null>(null)
+
+  // Evidencia
+  const [showEvidenceModal, setShowEvidenceModal] = useState(false)
+  const [evidenceFiles, setEvidenceFiles] = useState<File[]>([])
+  const [evidencePreviews, setEvidencePreviews] = useState<string[]>([])
+  const [evidencePhone, setEvidencePhone] = useState('')
+  const [evidenceMessage, setEvidenceMessage] = useState('')
+  const [sendingEvidence, setSendingEvidence] = useState(false)
+  const evidenceInputRef = useRef<HTMLInputElement>(null)
 
   // Miembros de equipo solo pueden ver y comentar, no editar
   const isReadOnly = !!task.team_id && userRole === 'member'
@@ -429,6 +441,62 @@ function EditTask({ task, currentUserId, userEmail, userRole, showStartDate = tr
     setShowDeleteConfirm(true)
   }
 
+  const handleEvidenceFilesChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files || [])
+    if (!files.length) return
+    const newFiles = [...evidenceFiles, ...files].slice(0, 5) // máx 5 fotos
+    setEvidenceFiles(newFiles)
+    // Generar previews
+    newFiles.forEach((file, i) => {
+      if (evidencePreviews[i]) return
+      const reader = new FileReader()
+      reader.onload = (ev) => {
+        setEvidencePreviews(prev => {
+          const next = [...prev]
+          next[i] = ev.target?.result as string
+          return next
+        })
+      }
+      reader.readAsDataURL(file)
+    })
+    e.target.value = ''
+  }
+
+  const handleRemoveEvidenceFile = (idx: number) => {
+    setEvidenceFiles(prev => prev.filter((_, i) => i !== idx))
+    setEvidencePreviews(prev => prev.filter((_, i) => i !== idx))
+  }
+
+  const handleSendEvidence = async () => {
+    if (!evidencePhone.trim() || !evidenceFiles.length) return
+    setSendingEvidence(true)
+    try {
+      const result = await sendEvidenceWhatsapp({
+        taskId: task.id,
+        taskTitle: task.title,
+        toPhone: evidencePhone.trim(),
+        senderName: userEmail,
+        currentUserId,
+        teamId: task.team_id,
+        evidenceFiles,
+        message: evidenceMessage.trim() || undefined,
+      })
+
+      if (result.saved) {
+        if (result.whatsappOk) {
+          showToast?.('Evidencia enviada y guardada', 'success')
+        } else {
+          showToast?.('Fotos guardadas en la tarea (WhatsApp: ' + (result.whatsappError || 'error') + ')', 'error')
+        }
+        handleClose()
+      }
+    } catch (err: any) {
+      showToast?.(err.message || 'Error al enviar evidencia', 'error')
+    } finally {
+      setSendingEvidence(false)
+    }
+  }
+
   const handleDeleteConfirm = async () => {
     setShowDeleteConfirm(false)
     setLoading(true)
@@ -690,34 +758,36 @@ function EditTask({ task, currentUserId, userEmail, userRole, showStartDate = tr
       </div>
       )}
 
-      {/* Story Points */}
-      <div className="mb-4">
-        <label className="flex items-center gap-2 text-sm font-medium text-neutral-600 dark:text-neutral-300 mb-2">
-          <span className="text-base font-bold text-neutral-500 dark:text-neutral-400">SP</span>
-          Story Points
-          <span className="text-xs text-neutral-400 font-normal">(opcional)</span>
-        </label>
-        <div className="flex gap-1.5 flex-wrap">
-          {FIBONACCI.map((val) => (
-            <button
-              key={val}
-              type="button"
-              disabled={isReadOnly}
-              onClick={() => !isReadOnly && setStoryPoints(storyPoints === val ? null : val)}
-              className={`px-3 py-2 rounded-lg text-sm font-semibold transition-all border ${
-                storyPoints === val
-                  ? 'bg-yellow-400 text-neutral-900 border-yellow-400 shadow-sm shadow-yellow-400/30'
-                  : 'bg-neutral-100 dark:bg-neutral-700 text-neutral-600 dark:text-neutral-400 border-neutral-300 dark:border-neutral-600 hover:border-yellow-400/60'
-              } disabled:opacity-70 disabled:cursor-default`}
-            >
-              {val}
-            </button>
-          ))}
+      {/* Story Points — solo si Scrum está activo */}
+      {scrumEnabled && (
+        <div className="mb-4">
+          <label className="flex items-center gap-2 text-sm font-medium text-neutral-600 dark:text-neutral-300 mb-2">
+            <span className="text-base font-bold text-neutral-500 dark:text-neutral-400">SP</span>
+            Story Points
+            <span className="text-xs text-neutral-400 font-normal">(opcional)</span>
+          </label>
+          <div className="flex gap-1.5 flex-wrap">
+            {FIBONACCI.map((val) => (
+              <button
+                key={val}
+                type="button"
+                disabled={isReadOnly}
+                onClick={() => !isReadOnly && setStoryPoints(storyPoints === val ? null : val)}
+                className={`px-3 py-2 rounded-lg text-sm font-semibold transition-all border ${
+                  storyPoints === val
+                    ? 'bg-yellow-400 text-neutral-900 border-yellow-400 shadow-sm shadow-yellow-400/30'
+                    : 'bg-neutral-100 dark:bg-neutral-700 text-neutral-600 dark:text-neutral-400 border-neutral-300 dark:border-neutral-600 hover:border-yellow-400/60'
+                } disabled:opacity-70 disabled:cursor-default`}
+              >
+                {val}
+              </button>
+            ))}
+          </div>
         </div>
-      </div>
+      )}
 
-      {/* Sprint */}
-      {availableSprints.length > 0 && (
+      {/* Sprint — solo si Scrum está activo */}
+      {scrumEnabled && availableSprints.length > 0 && (
         <div className="mb-4">
           <label className="flex items-center gap-2 text-sm font-medium text-neutral-600 dark:text-neutral-300 mb-2">
             <Timer className="w-4 h-4" />
@@ -826,7 +896,7 @@ function EditTask({ task, currentUserId, userEmail, userRole, showStartDate = tr
       )}
 
       {/* Adjuntos */}
-      <div className="mb-6">
+      <div className="mb-4">
         <TaskAttachments
           taskId={task.id}
           currentUserId={currentUserId}
@@ -837,6 +907,31 @@ function EditTask({ task, currentUserId, userEmail, userRole, showStartDate = tr
           taskAssignedTo={task.assigned_to}
           taskCreatedBy={task.created_by}
         />
+      </div>
+
+      {/* Enviar evidencia */}
+      <div className="mb-6">
+        {canUseEvidence ? (
+          <button
+            type="button"
+            onClick={() => {
+              const contactWithPhone = notifyContacts.find(c => c.phone?.trim())
+              if (contactWithPhone?.phone && !evidencePhone) {
+                setEvidencePhone(contactWithPhone.phone.trim())
+              }
+              setShowEvidenceModal(true)
+            }}
+            className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-neutral-100 dark:bg-neutral-700 text-neutral-700 dark:text-neutral-300 hover:bg-yellow-400/10 hover:text-yellow-500 dark:hover:text-yellow-400 border border-neutral-200 dark:border-neutral-600 hover:border-yellow-400/40 transition-all text-sm font-medium w-full justify-center"
+          >
+            <Camera className="w-4 h-4" />
+            Enviar evidencia por WhatsApp
+          </button>
+        ) : (
+          <div className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-neutral-100/50 dark:bg-neutral-800/50 text-neutral-400 dark:text-neutral-600 border border-neutral-200/50 dark:border-neutral-700/50 text-sm font-medium w-full justify-center cursor-not-allowed">
+            <Lock className="w-4 h-4" />
+            Enviar evidencia (Plan Pro)
+          </div>
+        )}
       </div>
 
       {/* Botones */}
@@ -889,6 +984,150 @@ function EditTask({ task, currentUserId, userEmail, userRole, showStartDate = tr
         )}
       </div>
     </form>
+  )
+
+  // ─── Modal de evidencia — JSX variable (evita remount al escribir) ───────────
+  const contactForPhone = notifyContacts.find(ct => ct.phone?.trim() === evidencePhone.trim())
+  const evidenceModalJSX = (
+    <div
+      className="fixed inset-0 z-[70] flex items-end sm:items-center justify-center bg-black/70 backdrop-blur-sm"
+      onClick={() => !sendingEvidence && setShowEvidenceModal(false)}
+    >
+      <div
+        className="bg-white dark:bg-neutral-900 rounded-t-3xl sm:rounded-2xl shadow-2xl w-full sm:max-w-md max-h-[90vh] flex flex-col overflow-hidden"
+        onClick={(e) => e.stopPropagation()}
+      >
+        {/* Header */}
+        <div className="flex items-center justify-between px-5 py-4 border-b border-neutral-200 dark:border-neutral-800">
+          <div className="flex items-center gap-2">
+            <Camera className="w-5 h-5 text-yellow-500" />
+            <h3 className="font-bold text-neutral-900 dark:text-white">Enviar evidencia</h3>
+          </div>
+          <button
+            onClick={() => setShowEvidenceModal(false)}
+            disabled={sendingEvidence}
+            className="p-1.5 rounded-lg text-neutral-400 hover:text-neutral-900 dark:hover:text-white hover:bg-neutral-100 dark:hover:bg-neutral-800 transition-colors"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        {/* Body */}
+        <div className="overflow-y-auto flex-1 px-5 py-4 space-y-4">
+
+          {/* WhatsApp destinatario */}
+          <div>
+            <label className="flex items-center gap-2 text-sm font-medium text-neutral-600 dark:text-neutral-300 mb-1.5">
+              <Phone className="w-4 h-4" />
+              WhatsApp del destinatario
+            </label>
+            <input
+              type="tel"
+              value={evidencePhone}
+              onChange={(e) => setEvidencePhone(e.target.value)}
+              placeholder="+573001234567"
+              className="w-full px-4 py-3 bg-neutral-100 dark:bg-neutral-800 border border-neutral-300 dark:border-neutral-700 rounded-xl text-neutral-900 dark:text-white placeholder-neutral-400 focus:outline-none focus:ring-2 focus:ring-yellow-400 focus:border-transparent transition-all text-sm"
+            />
+            {contactForPhone ? (
+              <p className="mt-1 text-xs text-yellow-500 flex items-center gap-1">
+                <Phone className="w-3 h-3" /> {contactForPhone.name}
+              </p>
+            ) : (
+              <p className="mt-1 text-xs text-neutral-400">Con código de país, ej: +573001234567</p>
+            )}
+          </div>
+
+          {/* Fotos */}
+          <div>
+            <label className="flex items-center gap-2 text-sm font-medium text-neutral-600 dark:text-neutral-300 mb-1.5">
+              <ImagePlus className="w-4 h-4" />
+              Fotos de evidencia
+              <span className="text-xs text-neutral-400 font-normal">({evidenceFiles.length}/5)</span>
+            </label>
+
+            {evidencePreviews.length > 0 && (
+              <div className="grid grid-cols-3 gap-2 mb-2">
+                {evidencePreviews.map((src, i) => (
+                  <div key={i} className="relative aspect-square rounded-xl overflow-hidden border border-neutral-200 dark:border-neutral-700 group">
+                    <img src={src} alt={`foto ${i + 1}`} className="w-full h-full object-cover" />
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveEvidenceFile(i)}
+                      className="absolute top-1 right-1 bg-black/60 text-white rounded-full p-0.5 opacity-0 group-hover:opacity-100 transition-opacity"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {evidenceFiles.length < 5 && (
+              <>
+                <input
+                  ref={evidenceInputRef}
+                  type="file"
+                  accept="image/*"
+                  multiple
+                  className="hidden"
+                  onChange={handleEvidenceFilesChange}
+                />
+                <button
+                  type="button"
+                  onClick={() => evidenceInputRef.current?.click()}
+                  className="w-full py-3 border-2 border-dashed border-neutral-300 dark:border-neutral-700 rounded-xl text-neutral-500 dark:text-neutral-400 hover:border-yellow-400 hover:text-yellow-500 transition-all flex items-center justify-center gap-2 text-sm"
+                >
+                  <ImagePlus className="w-4 h-4" />
+                  Agregar fotos
+                </button>
+              </>
+            )}
+          </div>
+
+          {/* Mensaje opcional */}
+          <div>
+            <label className="flex items-center gap-2 text-sm font-medium text-neutral-600 dark:text-neutral-300 mb-1.5">
+              <StickyNote className="w-4 h-4" />
+              Mensaje (opcional)
+            </label>
+            <textarea
+              value={evidenceMessage}
+              onChange={(e) => setEvidenceMessage(e.target.value)}
+              placeholder="Trabajo completado según especificaciones..."
+              rows={3}
+              className="w-full px-4 py-3 bg-neutral-100 dark:bg-neutral-800 border border-neutral-300 dark:border-neutral-700 rounded-xl text-neutral-900 dark:text-white placeholder-neutral-400 focus:outline-none focus:ring-2 focus:ring-yellow-400 focus:border-transparent transition-all text-sm resize-none"
+            />
+          </div>
+        </div>
+
+        {/* Footer */}
+        <div className="px-5 py-4 border-t border-neutral-200 dark:border-neutral-800 flex gap-3">
+          <button
+            type="button"
+            onClick={() => setShowEvidenceModal(false)}
+            disabled={sendingEvidence}
+            className="flex-1 py-3 bg-neutral-100 dark:bg-neutral-800 text-neutral-700 dark:text-neutral-300 rounded-xl font-medium hover:bg-neutral-200 dark:hover:bg-neutral-700 transition-all disabled:opacity-50"
+          >
+            Cancelar
+          </button>
+          <button
+            type="button"
+            onClick={handleSendEvidence}
+            disabled={sendingEvidence || !evidencePhone.trim() || !evidenceFiles.length}
+            className="flex-1 py-3 bg-yellow-400 text-neutral-900 rounded-xl font-bold hover:bg-yellow-300 transition-all disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2 shadow-lg shadow-yellow-400/20"
+          >
+            {sendingEvidence ? (
+              <LoadingZapIcon size={20} />
+            ) : (
+              <>
+                <Send className="w-4 h-4" />
+                Enviar
+              </>
+            )}
+          </button>
+        </div>
+      </div>
+    </div>
   )
 
   // Mobile: Bottom Sheet (casi pantalla completa)
@@ -988,6 +1227,9 @@ function EditTask({ task, currentUserId, userEmail, userRole, showStartDate = tr
             onClose={() => setViewingContact(null)}
           />
         )}
+
+        {/* Modal Enviar Evidencia */}
+        {showEvidenceModal && evidenceModalJSX}
       </>
     )
   }
@@ -1118,8 +1360,12 @@ function EditTask({ task, currentUserId, userEmail, userRole, showStartDate = tr
           onClose={() => setViewingContact(null)}
         />
       )}
+
+      {/* Modal Enviar Evidencia */}
+      {showEvidenceModal && evidenceModalJSX}
     </>
   )
+
 }
 
 // ============================================================

@@ -23,12 +23,13 @@ interface CreateTaskProps {
   showPriority?: boolean
   defaultPriority?: string | null
   activeSprint?: Sprint | null
+  scrumEnabled?: boolean
   onTaskCreated: () => void
   onClose: () => void
   showToast?: (message: string, type: 'success' | 'error' | 'info') => void
 }
 
-function CreateTask({ currentUserId, teamId, userEmail, showStartDate = true, showDueDate = true, showPriority = true, defaultPriority, activeSprint, onTaskCreated, onClose, showToast }: CreateTaskProps) {
+function CreateTask({ currentUserId, teamId, userEmail, showStartDate = true, showDueDate = true, showPriority = true, defaultPriority, activeSprint, scrumEnabled = false, onTaskCreated, onClose, showToast }: CreateTaskProps) {
   const isMobile = useIsMobile()
   const [title, setTitle] = useState('')
   const [description, setDescription] = useState('')
@@ -599,33 +600,35 @@ function CreateTask({ currentUserId, teamId, userEmail, showStartDate = true, sh
       </div>
       )}
 
-      {/* Story Points */}
-      <div className="mb-4">
-        <label className="flex items-center gap-2 text-sm font-medium text-neutral-600 dark:text-neutral-300 mb-2">
-          <span className="text-base font-bold text-neutral-500 dark:text-neutral-400">SP</span>
-          Story Points
-          <span className="text-xs text-neutral-400 font-normal">(opcional)</span>
-        </label>
-        <div className="flex gap-1.5 flex-wrap">
-          {FIBONACCI.map((val) => (
-            <button
-              key={val}
-              type="button"
-              onClick={() => setStoryPoints(storyPoints === val ? null : val)}
-              className={`px-3 py-2 rounded-lg text-sm font-semibold transition-all border ${
-                storyPoints === val
-                  ? 'bg-yellow-400 text-neutral-900 border-yellow-400 shadow-sm shadow-yellow-400/30'
-                  : 'bg-neutral-100 dark:bg-neutral-700 text-neutral-600 dark:text-neutral-400 border-neutral-300 dark:border-neutral-600 hover:border-yellow-400/60'
-              }`}
-            >
-              {val}
-            </button>
-          ))}
+      {/* Story Points — solo si Scrum está activo */}
+      {scrumEnabled && (
+        <div className="mb-4">
+          <label className="flex items-center gap-2 text-sm font-medium text-neutral-600 dark:text-neutral-300 mb-2">
+            <span className="text-base font-bold text-neutral-500 dark:text-neutral-400">SP</span>
+            Story Points
+            <span className="text-xs text-neutral-400 font-normal">(opcional)</span>
+          </label>
+          <div className="flex gap-1.5 flex-wrap">
+            {FIBONACCI.map((val) => (
+              <button
+                key={val}
+                type="button"
+                onClick={() => setStoryPoints(storyPoints === val ? null : val)}
+                className={`px-3 py-2 rounded-lg text-sm font-semibold transition-all border ${
+                  storyPoints === val
+                    ? 'bg-yellow-400 text-neutral-900 border-yellow-400 shadow-sm shadow-yellow-400/30'
+                    : 'bg-neutral-100 dark:bg-neutral-700 text-neutral-600 dark:text-neutral-400 border-neutral-300 dark:border-neutral-600 hover:border-yellow-400/60'
+                }`}
+              >
+                {val}
+              </button>
+            ))}
+          </div>
         </div>
-      </div>
+      )}
 
-      {/* Sprint */}
-      {availableSprints.length > 0 && (
+      {/* Sprint — solo si Scrum está activo */}
+      {scrumEnabled && availableSprints.length > 0 && (
         <div className="mb-4">
           <label className="flex items-center gap-2 text-sm font-medium text-neutral-600 dark:text-neutral-300 mb-2">
             <Timer className="w-4 h-4" />
